@@ -69,19 +69,61 @@ function home(){document.body.classList.toggle('blue',g===2);
 ${showRoom()}<button class="link" onclick="schedule()">${t('ดูกำหนดการแสดง','View programme')}</button></article>
 <article><h2>${t('บัตรเข้างานรายบุคคล','Personal event pass')}</h2>
 <p>${t('สแกน QR บนบัตร หรือเปิดลิงก์ที่ครูส่งให้ทาง LINE เพื่อดูบัตรของบุตรหลาน','Scan the QR code on your ticket or open the link sent by your teacher via LINE.')}</p>
-<span class="pill">${t('ยังไม่เปิดลงทะเบียน','Check-in is not open yet')}</span>
+<span class="pill">${t('ลงทะเบียนผ่านบัตรส่วนตัวในวันงาน','Use your personal pass on event day')}</span>
 <div class="note"><b>${t('โรงเรียนอัสสัมชัญธนบุรี','Assumption College Thonburi')}</b>${t('อาคารหลุยส์ มารี เดอ มงฟอร์ต','Louis Marie de Montfort Building')}</div></article></div></main>`
 }
+const endpoint='https://script.google.com/macros/s/AKfycbzPem9yxoUlhxkV9EBjXGzkABMQezNbatBrZFUOpMlxeS9auJ7zSCnTQtIwmPoijsvC/exec', ticketKey=location.hash.slice(1)
+let phase='loading',warning=false
+function receipt(){
+ const again='<button type="button" onclick="checkDay()">'+t('ตรวจสอบอีกครั้ง','Check again')+'</button>'
+ if(phase==='loading')return t('กำลังตรวจสอบเวลาเปิดลงทะเบียน…','Checking registration status…')
+ if(phase==='closed')return '<b>'+t('ขณะนี้ปิดรับลงทะเบียน','Check-in is closed')+'</b><small>'+t('เปิดเฉพาะวันที่ 16 มกราคม 2570 ตามเวลาไทย กรุณาเปิดบัตรนี้อีกครั้งเมื่อมาถึงงาน','Check in on 16 January 2027 (Bangkok time). Reopen this pass on arrival.')+'</small>'+again
+ if(phase==='ok')return '<b>✓ '+t('ลงทะเบียนสำเร็จ','Checked in')+'</b><small>'+t('จำนวนผู้ใหญ่ ','Adults: ')+n+'</small>'
+ if(phase==='duplicate')return '<b>'+t('บัตรนี้ลงทะเบียนแล้ว','Already checked in')+'</b><small>'+t('หากต้องการแก้ไขจำนวน กรุณาติดต่อเจ้าหน้าที่','Please contact staff to change the count.')+'</small>'
+ if(phase==='saving')return t('กำลังบันทึก กรุณารอสักครู่…','Saving, please wait…')
+ if(phase==='invalid')return t('ตรวจสอบบัตรไม่ได้ กรุณาติดต่อเจ้าหน้าที่','Unable to verify this pass. Please contact staff.')
+ if(phase!=='open')return t('ติดต่อระบบไม่ได้ กรุณาลองใหม่หรือติดต่อเจ้าหน้าที่','Unable to connect. Please retry or contact staff.')+'<br>'+again
+ return (warning?'<p role="alert">'+t('ยังยืนยันการบันทึกไม่ได้ กรุณาลองอีกครั้ง ระบบจะไม่บันทึกซ้ำ','Unable to confirm. Please retry. Duplicate entries are blocked.')+'</p>':'')+
+ '<form onsubmit="sendCount(event)"><label for="adults"><b>'+t('จำนวนผู้ใหญ่ที่มาร่วมงาน','Adults attending')+'</b><small>'+t('รวมตัวคุณเอง ไม่รวมนักเรียน','Include yourself, exclude students')+'</small></label><div class="counter"><button type="button" aria-label="'+t('ลด','Decrease')+'" onclick="adjust(-1)">−</button><input id="adults" required type="number" min="1" step="1" max="999999" inputmode="numeric" style="width:94px;font-size:22px;text-align:center" value="'+n+'" oninput="n=this.value"><button type="button" aria-label="'+t('เพิ่ม','Increase')+'" onclick="adjust(1)">+</button></div><button style="margin-top:16px;width:100%;background:'+(g===2?'#145987':'#135746')+';color:white;font-weight:bold">'+t('ยืนยันการเข้างาน','Confirm check-in')+'</button></form>'
+}
+function adjust(delta){n=Math.max(1,Math.min(999999,Math.floor(Number(n)||0)+delta));$('adults').value=n}
+async function requestStatus(adults){
+ const c=new AbortController(), timer=setTimeout(()=>c.abort(),45000)
+ try{
+  const opts={signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'}
+  if(adults!==undefined)Object.assign(opts,{method:'POST',body:JSON.stringify({token:ticketKey,adults})})
+  const res=await fetch(endpoint,opts)
+  if(res.ok)return (await res.json()).status
+ }catch{}finally{clearTimeout(timer)}
+ return 'error'
+}
+async function checkDay(){
+ if(!verified||!['loading','closed','error'].includes(phase))return
+ phase='loading';render()
+ const s=await requestStatus()
+ phase=['open','closed'].includes(s)?s:'error';render()
+}
+async function sendCount(event){
+ event.preventDefault()
+ if(!verified||phase!=='open'||location.hash.slice(1)!==ticketKey)return
+ n=Number($('adults').value)
+ if(!Number.isSafeInteger(n)||n<1||n>999999)return
+ phase='saving';render()
+ const s=await requestStatus(n)
+ warning=!['ok','duplicate','invalid','closed'].includes(s)
+ phase=warning?'open':s;render()
+}
+
 function render(){if(!location.hash)return home();document.body.classList.toggle('blue',g===2);
  document.documentElement.lang=en?'en':'th'
  $('app').innerHTML=`<header><div class="brand"><img style="height:46px;width:47px;float:left;margin-right:8px" src="${logo}" alt="">Denla<small>KINDERGARTEN</small></div><div class="toggle"><button class="${!en?'on':''}" onclick="en=false;render()">ไทย</button><button class="${en?'on':''}" onclick="en=true;render()">EN</button></div></header>
  <main><div class="hero">${wing+wing.replace('class="wing"','class="wing right"').replaceAll('silk','silk2')}<div class="eyebrow">ACHIEVEMENT DAY</div><h1>${t('งานแสดงสัมฤทธิผล','Denla Kindergarten')}</h1><small>${t((g?'อนุบาล '+g:'อนุบาล 2 และ 3')+' · วันเสาร์ที่ 16 มกราคม 2570',(g?'KG '+g:'KG 2 & 3')+' · Saturday, 16 January 2027')}</small></div>
  ${verified?`<div class="layout"><article class="ticket"><h2>${t('บัตรเข้างานรายบุคคล','Personal event pass')}</h2><div class="person"><b id="nick"></b><span class="pill">${t('ห้อง ','Class ')+fmt(room)}</span></div>
- <div class="receipt"><b>${t('ยังไม่เปิดลงทะเบียน','Check-in is not open yet')}</b><small>${t('เปิดลิงก์เดิมในวันงานเพื่อระบุจำนวนผู้ปกครอง','Reopen this link on event day to enter the number of adults.')}</small></div>
+ <div class="receipt" role="status">${receipt()}</div>
  <small>${t('หากข้อมูลไม่ตรง กรุณาติดต่อครูประจำชั้น','If these details are incorrect, contact your class teacher.')}</small></article>
  <article><div class="row"><h3>${t('การแสดงของลูก','Your child’s show')}</h3><span class="pill">${t('ฉบับร่าง','Draft')}</span></div>${showRoom()}<p style="margin-top:16px">${t('โรงเรียนอัสสัมชัญธนบุรี','Assumption College Thonburi')}<small>${t('อาคารหลุยส์ มารี เดอ มงฟอร์ต','Louis Marie de Montfort Building')}</small></p><button class="link" onclick="schedule()">${t('ดูกำหนดการแสดง','View programme')}</button></article></div>`:`<article><h2>${t('เปิดบัตรไม่ได้','Pass unavailable')}</h2>${t('โปรดเปิดลิงก์ฉบับเต็มหรือสแกน QR อีกครั้ง หากยังเปิดไม่ได้ให้ติดต่อครูประจำชั้น','Open the complete link or rescan the QR code. If the issue continues, contact the class teacher.')}</article>`}</main>`
  if(verified)$('nick').textContent=child
 }
-if(!location.hash)render();else lookup(location.hash.slice(1)).then(([r,nick])=>{room=r;child=nick;g=/^(K2\.|อ\.2\/)/.test(r)?2:3;verified=true}).catch(()=>{verified=false}).finally(render)
+if(!location.hash)render();else lookup(location.hash.slice(1)).then(([r,nick])=>{room=r;child=nick;g=/^(K2\.|อ\.2\/)/.test(r)?2:3;verified=true}).catch(()=>{verified=false}).finally(()=>verified?checkDay():render())
 window.onhashchange=()=>location.reload()
 </script></html>
