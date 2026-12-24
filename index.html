@@ -87,11 +87,13 @@ const endpoint='https://script.google.com/macros/s/AKfycbzPem9yxoUlhxkV9EBjXGzkA
 let phase='loading',warning=false
 let ratings=Array(13).fill(null),comment='',step=0,posting=false,feedbackSent=false,fbMessage='',inSurvey=false
 const rateLabels=[["พื้นที่เหมาะกับจำนวนผู้ร่วมงาน", "Venue capacity"], ["การจราจรและที่จอดรถ", "Traffic and parking"], ["พื้นที่จัดกิจกรรมเพียงพอ", "Space for activities"], ["จำนวนครูและเจ้าหน้าที่ต้อนรับ", "Staff availability"], ["ความชัดเจนและถูกต้องของข้อมูล", "Clear and accurate information"], ["ความเหมาะสมของพิธีเปิด พิธีปิด และเพลงประกอบ", "Opening, closing and music"], ["โอกาสให้นักเรียนกล้าแสดงออก", "Opportunities for children to express themselves"], ["ความสนุกและความสัมพันธ์ระหว่างบ้านกับโรงเรียน", "Enjoyment and family–school relationships"], ["เจ้าหน้าที่ดูแลบริเวณจุดเสี่ยงเพียงพอ", "Supervision in high-risk areas"], ["จุดปฐมพยาบาลมองเห็นได้ง่าย", "Visibility of first aid station"], ["ความรัดกุมในการรับและส่งนักเรียน", "Safe student drop-off and pick-up"], ["อยากให้จัดวันใด", "Preferred day"], ["อยากให้จัดที่ไหน", "Preferred venue"], ["ข้อเสนอแนะ", "Suggestions"]],blocks=[['สถานที่','Venue',0,3],['การต้อนรับ','Welcome',3,5],['กิจกรรม','Programme',5,8],['ความปลอดภัย','Safety',8,11],['งานครั้งหน้า','Next event',11,13]]
+function canReview(){return verified&&location.hash.slice(1)===ticketKey&&['ok','duplicate'].includes(phase)}
 function feedback(){
- if(phase==='saving'||!verified)return ''
+ if(phase==='open')return '<div class="invite"><small>'+t('เช็กอินสำเร็จแล้วจึงจะประเมินความพึงพอใจได้','Check in first to give feedback.')+'</small></div>'
+ if(!canReview())return ''
  return '<div class="invite"><small>'+t('หลังชมการแสดง ขอเชิญร่วมประเมินงาน','After the performance, share your feedback.')+'</small><button class="primary" onclick="openReview()">'+(feedbackSent?t('ส่งแบบประเมินแล้ว ✓','Feedback received ✓'):t('ประเมินความพึงพอใจ','Give feedback'))+'</button></div>'
 }
-function openReview(){inSurvey=true;drawReview();window.scrollTo(0,0)}
+function openReview(){if(!canReview())return;inSurvey=true;drawReview();window.scrollTo(0,0)}
 function closeReview(){if(posting)return;inSurvey=false;render();window.scrollTo(0,0)}
 function drawReview(){
  if(!inSurvey)return
@@ -114,7 +116,7 @@ function drawReview(){
 }
 async function submitReview(e){
  e.preventDefault()
- if(!verified||posting||feedbackSent||location.hash.slice(1)!==ticketKey)return
+ if(!canReview()||posting||feedbackSent||location.hash.slice(1)!==ticketKey)return
  if(step<4){step++;openReview();return}
  if(ratings.includes(null))return
  posting=true;fbMessage=t('กำลังส่ง…','Sending…');drawReview()
@@ -125,13 +127,14 @@ async function submitReview(e){
   if(res.ok)status=(await res.json()).status
  }catch{}finally{clearTimeout(timer);posting=false}
  if(['recorded','rated'].includes(status)){feedbackSent=true;ratings.fill(null);comment='';window.scrollTo(0,0)}
+ else if(status==='checkin_required'||status==='not_ready'){phase=status==='checkin_required'?'open':'error';fbMessage='';closeReview();return}
  else if(status==='feedback_closed')fbMessage=t('ปิดรับแบบประเมินแล้ว','Feedback is closed')
  else fbMessage=t('ยังยืนยันการส่งไม่ได้ ลองอีกครั้งหรือติดต่อเจ้าหน้าที่','Could not confirm submission. Retry or contact staff.')
  drawReview()
 }
 function receipt(){
  const again='<button type="button" onclick="checkDay()">'+t('ตรวจสอบอีกครั้ง','Check again')+'</button>'
- if(phase==='loading')return t('กำลังตรวจสอบเวลาเปิดลงทะเบียน…','Checking registration status…')
+ if(phase==='loading')return t('กำลังตรวจสอบสถานะเช็กอิน…','Checking registration status…')
  if(phase==='closed')return '<b>'+t('ขณะนี้ปิดรับลงทะเบียน','Check-in is closed')+'</b><small>'+t('เปิดเฉพาะวันที่ 16 มกราคม 2570 ตามเวลาไทย กรุณาเปิดบัตรนี้อีกครั้งเมื่อมาถึงงาน','Check in on 16 January 2027 (Bangkok time). Reopen this pass on arrival.')+'</small>'+again
  if(phase==='ok')return '<b>✓ '+t('ลงทะเบียนสำเร็จ','Checked in')+'</b><small>'+t('จำนวนผู้ใหญ่ ','Adults: ')+n+'</small>'
  if(phase==='duplicate')return '<b>'+t('บัตรนี้ลงทะเบียนแล้ว','Already checked in')+'</b><small>'+t('หากต้องการแก้ไขจำนวน กรุณาติดต่อเจ้าหน้าที่','Please contact staff to change the count.')+'</small>'
@@ -146,7 +149,7 @@ async function requestStatus(adults){
  const c=new AbortController(), timer=setTimeout(()=>c.abort(),45000)
  try{
   const opts={signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'}
-  if(adults!==undefined)Object.assign(opts,{method:'POST',body:JSON.stringify({token:ticketKey,adults})})
+  Object.assign(opts,{method:'POST',body:JSON.stringify(adults===undefined?{action:'ticketStatus',token:ticketKey}:{token:ticketKey,adults})})
   const res=await fetch(endpoint,opts)
   if(res.ok){
    const result=await res.json()
@@ -159,7 +162,7 @@ async function checkDay(){
  if(!verified||!['loading','closed','error'].includes(phase))return
  phase='loading';render()
  const s=await requestStatus()
- phase=['open','closed'].includes(s)?s:'error';render()
+ phase=['open','closed','duplicate','invalid'].includes(s)?s:'error';render()
 }
 async function sendCount(event){
  event.preventDefault()
